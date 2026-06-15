@@ -2,6 +2,7 @@ import { ThreeScene } from '@/components/three/ThreeScene';
 import { ControlPanel } from '@/components/ControlPanel';
 import { FeedingPanel } from '@/components/FeedingPanel';
 import { ReportPanel } from '@/components/ReportPanel';
+import AlarmCenter from '@/components/AlarmCenter';
 import { useWaterQualitySimulation } from '@/hooks/useWaterQualitySimulation';
 import { Activity } from 'lucide-react';
 
@@ -28,6 +29,8 @@ export default function Home() {
       <FeedingPanel />
 
       <ReportPanel />
+
+      <AlarmCenter />
 
       <div className="absolute bottom-4 left-4 z-10 text-xs text-gray-500">
         <p>🖱️ 鼠标左键拖拽旋转 | 滚轮缩放 | 右键平移</p>

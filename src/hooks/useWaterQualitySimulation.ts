@@ -29,18 +29,21 @@ function createDriftState(): DriftState {
 
 export function useWaterQualitySimulation() {
   const updateWaterQuality = useAppStore(state => state.updateWaterQuality);
-  const updateHistoryData = useAppStore(state => state.updateHistoryData);
+  const addMinuteData = useAppStore(state => state.addMinuteData);
   const ponds = useAppStore(state => state.ponds);
   const driftStatesRef = useRef<DriftState[]>([]);
+  const lastMinuteRef = useRef<number>(-1);
+  const lastPersistRef = useRef<number>(0);
 
   useEffect(() => {
     driftStatesRef.current = ponds.map(() => createDriftState());
   }, [ponds.length]);
 
   useEffect(() => {
-    let lastHistoryUpdate = 0;
-
     const interval = setInterval(() => {
+      const now = new Date();
+      const currentMinute = now.getMinutes();
+
       ponds.forEach((pond, index) => {
         const drift = driftStatesRef.current[index];
         if (!drift) return;
@@ -78,29 +81,37 @@ export function useWaterQualitySimulation() {
         const newPH = Math.max(6, Math.min(9, basePH + drift.phDrift + phNoise));
         const newAmmonia = Math.max(0.05, Math.min(1.0, baseAmmonia + drift.ammoniaDrift * 0.5 + ammoniaNoise));
 
-        updateWaterQuality(pond.id, {
+        const qualityData = {
           temperature: +newTemp.toFixed(1),
           dissolvedOxygen: +newDO.toFixed(2),
           ph: +newPH.toFixed(2),
           ammoniaNitrogen: +newAmmonia.toFixed(3),
-        });
+        };
+
+        updateWaterQuality(pond.id, qualityData);
+
+        if (currentMinute !== lastMinuteRef.current) {
+          addMinuteData(pond.id, {
+            temperature: qualityData.temperature,
+            doValue: qualityData.dissolvedOxygen,
+            ph: qualityData.ph,
+            ammonia: qualityData.ammoniaNitrogen,
+          });
+        }
       });
 
-      lastHistoryUpdate++;
-      if (lastHistoryUpdate >= 30) {
-        lastHistoryUpdate = 0;
-        const currentHour = new Date().getHours();
-        ponds.forEach(pond => {
-          updateHistoryData(pond.id, currentHour, {
-            temperature: pond.waterQuality.temperature,
-            doValue: pond.waterQuality.dissolvedOxygen,
-            ph: pond.waterQuality.ph,
-            ammonia: pond.waterQuality.ammoniaNitrogen,
-          });
-        });
+      if (currentMinute !== lastMinuteRef.current) {
+        lastMinuteRef.current = currentMinute;
+      }
+
+      const nowMs = Date.now();
+      if (nowMs - lastPersistRef.current > 30000) {
+        lastPersistRef.current = nowMs;
+        const persist = useAppStore.getState().persist;
+        if (persist) persist();
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [ponds, updateWaterQuality, updateHistoryData]);
+  }, [ponds, updateWaterQuality, addMinuteData]);
 }

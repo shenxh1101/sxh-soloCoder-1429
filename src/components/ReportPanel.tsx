@@ -12,7 +12,20 @@ import {
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { useAppStore } from '@/store/useAppStore';
-import { BarChart3, ChevronUp, ChevronDown, Download, Thermometer, Droplets, Beaker, Activity } from 'lucide-react';
+import { TIME_RANGE_LABELS, TimeRange } from '@/types';
+import {
+  BarChart3,
+  ChevronUp,
+  ChevronDown,
+  Download,
+  Thermometer,
+  Droplets,
+  Beaker,
+  Activity,
+  Clock,
+  Utensils,
+  Calendar,
+} from 'lucide-react';
 
 ChartJS.register(
   CategoryScale,
@@ -32,48 +45,81 @@ export function ReportPanel() {
   const selectedReportPondId = useAppStore(state => state.selectedReportPondId);
   const setSelectedReportPondId = useAppStore(state => state.setSelectedReportPondId);
   const exportCSV = useAppStore(state => state.exportCSV);
+  const getChartData = useAppStore(state => state.getChartData);
+  const timeRange = useAppStore(state => state.timeRange);
+  const setTimeRange = useAppStore(state => state.setTimeRange);
+  const ponds = useAppStore(state => state.ponds);
 
-  const pondHistory = history.find(h => h.pondId === selectedReportPondId);
+  const selectedPond = ponds.find(p => p.id === selectedReportPondId);
+  const todayStr = new Date().toISOString().split('T')[0];
+  const pondHistory = history.find(h => h.pondId === selectedReportPondId && h.date === todayStr);
+  const chartDataResult = getChartData(selectedReportPondId);
 
   const chartData = useMemo(() => {
-    if (!pondHistory) {
-      return { labels: [], datasets: [] };
+    const datasets: any[] = [
+      {
+        label: '溶氧量 (mg/L)',
+        data: chartDataResult.doData,
+        borderColor: '#00d4aa',
+        backgroundColor: 'rgba(0, 212, 170, 0.1)',
+        fill: true,
+        tension: 0.4,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        yAxisID: 'y',
+      },
+      {
+        label: '水温 (°C)',
+        data: chartDataResult.tempData,
+        borderColor: '#ffa502',
+        backgroundColor: 'rgba(255, 165, 2, 0.1)',
+        fill: false,
+        tension: 0.4,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        yAxisID: 'y1',
+      },
+    ];
+
+    if (chartDataResult.feedingPoints.length > 0) {
+      const feedingXIndices = chartDataResult.feedingPoints.map(fp => {
+        const idx = chartDataResult.labels.findIndex(l => l >= fp.x);
+        return idx >= 0 ? idx : chartDataResult.labels.length - 1;
+      });
+
+      const feedingDOData = chartDataResult.doData.map((_, i) =>
+        feedingXIndices.includes(i) ? chartDataResult.doData[i] : null
+      );
+
+      datasets.push({
+        label: '投喂时间',
+        data: feedingDOData,
+        borderColor: 'transparent',
+        backgroundColor: '#ff6b9d',
+        pointBackgroundColor: '#ff6b9d',
+        pointBorderColor: '#fff',
+        pointBorderWidth: 2,
+        pointRadius: 8,
+        pointHoverRadius: 10,
+        pointStyle: 'circle',
+        showLine: false,
+        yAxisID: 'y',
+        order: 0,
+      });
     }
 
-    const labels = pondHistory.hourlyData.map(d => `${String(d.hour).padStart(2, '0')}:00`);
-
     return {
-      labels,
-      datasets: [
-        {
-          label: '溶氧量 (mg/L)',
-          data: pondHistory.hourlyData.map(d => d.doValue),
-          borderColor: '#00d4aa',
-          backgroundColor: 'rgba(0, 212, 170, 0.1)',
-          fill: true,
-          tension: 0.4,
-          pointRadius: 2,
-          pointHoverRadius: 5,
-          yAxisID: 'y',
-        },
-        {
-          label: '水温 (°C)',
-          data: pondHistory.hourlyData.map(d => d.temperature),
-          borderColor: '#ffa502',
-          backgroundColor: 'rgba(255, 165, 2, 0.1)',
-          fill: false,
-          tension: 0.4,
-          pointRadius: 2,
-          pointHoverRadius: 5,
-          yAxisID: 'y1',
-        },
-      ],
+      labels: chartDataResult.labels,
+      datasets,
     };
-  }, [pondHistory]);
+  }, [chartDataResult]);
 
-  const chartOptions = {
+  const chartOptions = useMemo(() => ({
     responsive: true,
     maintainAspectRatio: false,
+    animation: {
+      duration: 300,
+    },
     interaction: {
       mode: 'index' as const,
       intersect: false,
@@ -85,6 +131,7 @@ export function ReportPanel() {
           color: '#a0aec0',
           font: { size: 11 },
           usePointStyle: true,
+          filter: (item: any) => item.datasetIndex !== 2 || item.text !== '投喂时间' || chartDataResult.feedingPoints.length > 0,
         },
       },
       tooltip: {
@@ -94,6 +141,29 @@ export function ReportPanel() {
         borderColor: 'rgba(0, 212, 170, 0.3)',
         borderWidth: 1,
         padding: 12,
+        callbacks: {
+          label: function(context: any) {
+            if (context.dataset.label === '投喂时间') {
+              const feedingPoint = chartDataResult.feedingPoints.find((_, i) => {
+                const idx = chartDataResult.labels.findIndex(l => l >= chartDataResult.feedingPoints[i].x);
+                return idx === context.dataIndex;
+              });
+              if (feedingPoint) {
+                const pond = ponds.find(p => p.id === selectedReportPondId);
+                const feeding = pond?.feedingRecords.find(f => {
+                  const minutes = Math.floor((f.timestampMs % 3600000) / 60000);
+                  const timeStr = `${String(f.hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+                  return timeStr === feedingPoint.x;
+                });
+                if (feeding) {
+                  return `🍽 投喂: ${feeding.amount}g (${feeding.species})`;
+                }
+              }
+              return '🍽 投喂事件';
+            }
+            return `${context.dataset.label}: ${context.parsed.y}`;
+          },
+        },
       },
     },
     scales: {
@@ -144,7 +214,7 @@ export function ReportPanel() {
         },
       },
     },
-  };
+  }), [chartDataResult, selectedReportPondId, ponds]);
 
   const handleExportCSV = () => {
     const csv = exportCSV();
@@ -155,6 +225,8 @@ export function ReportPanel() {
     link.click();
     URL.revokeObjectURL(link.href);
   };
+
+  const stats = pondHistory?.dailyStats;
 
   return (
     <div
@@ -176,6 +248,11 @@ export function ReportPanel() {
             <span className="text-xs text-gray-500">
               {new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })}
             </span>
+            {stats && (
+              <span className="text-xs text-purple-400 bg-purple-500/20 px-2 py-0.5 rounded-full">
+                今日投喂 {stats.feedingCount} 次 · 累计 {stats.totalFeedingAmount}g
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -195,26 +272,43 @@ export function ReportPanel() {
 
         {isOpen && (
           <div className="px-5 pb-5">
-            <div className="flex gap-4 mb-4">
+            <div className="flex items-center justify-between mb-4">
               <div className="flex gap-2">
-                {history.map(h => (
+                {ponds.map(pond => (
                   <button
-                    key={h.pondId}
-                    onClick={() => setSelectedReportPondId(h.pondId)}
+                    key={pond.id}
+                    onClick={() => setSelectedReportPondId(pond.id)}
                     className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                      selectedReportPondId === h.pondId
+                      selectedReportPondId === pond.id
                         ? 'bg-aqua-glow text-deep-sea'
                         : 'bg-deep-sea-light text-gray-300 hover:bg-aqua-glow/20 hover:text-aqua-glow'
+                    } ${pond.isAlarm ? 'ring-2 ring-alarm-red' : ''}`}
+                  >
+                    {pond.name}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex gap-2">
+                {(['24h', '7d'] as TimeRange[]).map(range => (
+                  <button
+                    key={range}
+                    onClick={() => setTimeRange(range)}
+                    className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                      timeRange === range
+                        ? 'bg-purple-500/30 text-purple-300 border border-purple-500/50'
+                        : 'bg-deep-sea-light text-gray-400 hover:bg-purple-500/10 hover:text-purple-300'
                     }`}
                   >
-                    {h.pondId}号池
+                    {range === '24h' ? <Clock className="w-3.5 h-3.5" /> : <Calendar className="w-3.5 h-3.5" />}
+                    {TIME_RANGE_LABELS[range]}
                   </button>
                 ))}
               </div>
             </div>
 
-            {pondHistory && (
-              <div className="grid grid-cols-4 gap-4 mb-4">
+            {stats && (
+              <div className="grid grid-cols-5 gap-3 mb-4">
                 <div className="bg-deep-sea-light rounded-lg p-3 border border-glass-border">
                   <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
                     <Thermometer className="w-4 h-4" />
@@ -223,15 +317,15 @@ export function ReportPanel() {
                   <div className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">平均</span>
-                      <span className="text-white font-mono">{pondHistory.dailyStats.avgTemp}°C</span>
+                      <span className="text-white font-mono">{stats.avgTemp}°C</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最高</span>
-                      <span className="text-warning-yellow font-mono">{pondHistory.dailyStats.maxTemp}°C</span>
+                      <span className="text-warning-yellow font-mono">{stats.maxTemp}°C</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最低</span>
-                      <span className="text-blue-400 font-mono">{pondHistory.dailyStats.minTemp}°C</span>
+                      <span className="text-blue-400 font-mono">{stats.minTemp}°C</span>
                     </div>
                   </div>
                 </div>
@@ -244,15 +338,15 @@ export function ReportPanel() {
                   <div className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">平均</span>
-                      <span className="text-white font-mono">{pondHistory.dailyStats.avgDO} mg/L</span>
+                      <span className="text-white font-mono">{stats.avgDO} mg/L</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最高</span>
-                      <span className="text-normal-green font-mono">{pondHistory.dailyStats.maxDO} mg/L</span>
+                      <span className="text-normal-green font-mono">{stats.maxDO} mg/L</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最低</span>
-                      <span className="text-alarm-red font-mono">{pondHistory.dailyStats.minDO} mg/L</span>
+                      <span className="text-alarm-red font-mono">{stats.minDO} mg/L</span>
                     </div>
                   </div>
                 </div>
@@ -265,15 +359,15 @@ export function ReportPanel() {
                   <div className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">平均</span>
-                      <span className="text-white font-mono">{pondHistory.dailyStats.avgPH}</span>
+                      <span className="text-white font-mono">{stats.avgPH}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最高</span>
-                      <span className="text-warning-yellow font-mono">{pondHistory.dailyStats.maxPH}</span>
+                      <span className="text-warning-yellow font-mono">{stats.maxPH}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最低</span>
-                      <span className="text-blue-400 font-mono">{pondHistory.dailyStats.minPH}</span>
+                      <span className="text-blue-400 font-mono">{stats.minPH}</span>
                     </div>
                   </div>
                 </div>
@@ -286,15 +380,38 @@ export function ReportPanel() {
                   <div className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">平均</span>
-                      <span className="text-white font-mono">{pondHistory.dailyStats.avgAmmonia} mg/L</span>
+                      <span className="text-white font-mono">{stats.avgAmmonia} mg/L</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最高</span>
-                      <span className="text-alarm-red font-mono">{pondHistory.dailyStats.maxAmmonia} mg/L</span>
+                      <span className="text-alarm-red font-mono">{stats.maxAmmonia} mg/L</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">最低</span>
-                      <span className="text-normal-green font-mono">{pondHistory.dailyStats.minAmmonia} mg/L</span>
+                      <span className="text-normal-green font-mono">{stats.minAmmonia} mg/L</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-purple-500/10 rounded-lg p-3 border border-purple-500/30">
+                  <div className="flex items-center gap-2 text-purple-400 text-xs mb-2">
+                    <Utensils className="w-4 h-4" />
+                    投喂统计
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">累计投喂</span>
+                      <span className="text-purple-300 font-mono font-bold">{stats.totalFeedingAmount}g</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">投喂次数</span>
+                      <span className="text-purple-300 font-mono">{stats.feedingCount} 次</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">次均投喂</span>
+                      <span className="text-purple-400 font-mono">
+                        {stats.feedingCount > 0 ? Math.round(stats.totalFeedingAmount / stats.feedingCount) : 0}g
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -302,7 +419,17 @@ export function ReportPanel() {
             )}
 
             <div className="bg-deep-sea-light rounded-lg p-4 border border-glass-border">
-              <div className="text-sm text-gray-300 mb-3 font-medium">溶氧量 & 水温 24小时趋势</div>
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-sm text-gray-300 font-medium">
+                  溶氧量 & 水温 {TIME_RANGE_LABELS[timeRange]}趋势
+                </div>
+                <div className="flex items-center gap-4 text-xs text-gray-500">
+                  <span className="flex items-center gap-1">
+                    <span className="w-3 h-3 rounded-full bg-pink-500"></span>
+                    投喂时间点 ({chartDataResult.feedingPoints.length})
+                  </span>
+                </div>
+              </div>
               <div style={{ height: '220px' }}>
                 <Line data={chartData} options={chartOptions} />
               </div>

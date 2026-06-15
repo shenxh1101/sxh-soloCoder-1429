@@ -1,6 +1,6 @@
 import { useAppStore } from '@/store/useAppStore';
 import { SPECIES_NAMES } from '@/types';
-import { Utensils, Clock, Scale, History } from 'lucide-react';
+import { Utensils, Clock, Scale, History, TrendingUp } from 'lucide-react';
 
 export function FeedingPanel() {
   const ponds = useAppStore(state => state.ponds);
@@ -56,19 +56,34 @@ export function FeedingPanel() {
 
         {selectedPond && (
           <div className="space-y-3 mb-4">
-            <div className="bg-deep-sea-light rounded-lg p-3">
-              <div className="flex items-center gap-2 text-gray-400 text-xs mb-1">
-                <Clock className="w-3 h-3" />
-                上次投喂
-              </div>
-              <div className="text-sm text-white">
-                {selectedPond.lastFeedingTime || '暂无记录'}
-              </div>
-              {selectedPond.lastFeedingAmount > 0 && (
-                <div className="text-xs text-aqua-glow mt-1">
-                  投喂量: {selectedPond.lastFeedingAmount}g ({SPECIES_NAMES[species]})
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-deep-sea-light rounded-lg p-3">
+                <div className="flex items-center gap-2 text-gray-400 text-xs mb-1">
+                  <Clock className="w-3 h-3" />
+                  上次投喂
                 </div>
-              )}
+                <div className="text-xs text-white truncate">
+                  {selectedPond.lastFeedingTime ? selectedPond.lastFeedingTime.split(' ')[1] : '暂无'}
+                </div>
+                {selectedPond.lastFeedingAmount > 0 && (
+                  <div className="text-xs text-aqua-glow mt-0.5">
+                    {selectedPond.lastFeedingAmount}g
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-3">
+                <div className="flex items-center gap-2 text-purple-400 text-xs mb-1">
+                  <TrendingUp className="w-3 h-3" />
+                  今日累计
+                </div>
+                <div className="text-xl font-bold text-purple-400">
+                  {selectedPond.todayFeedingTotal}g
+                </div>
+                <div className="text-xs text-gray-400 mt-0.5">
+                  {selectedPond.todayFeedingCount} 次
+                </div>
+              </div>
             </div>
 
             <div className="bg-warning-yellow/10 border border-warning-yellow/30 rounded-lg p-3">
@@ -81,6 +96,7 @@ export function FeedingPanel() {
                   {suggestedAmount}
                 </span>
                 <span className="text-sm text-gray-400">克</span>
+                <span className="text-xs text-gray-500 ml-auto">{SPECIES_NAMES[species]}</span>
               </div>
             </div>
           </div>
@@ -114,9 +130,7 @@ export function FeedingPanel() {
               >
                 <div className="flex justify-between items-center mb-1">
                   <span className="text-aqua-glow font-medium">{record.amount}g</span>
-                  <span className="text-xs text-gray-500">
-                    {SPECIES_NAMES[record.species as keyof typeof SPECIES_NAMES] || record.species}
-                  </span>
+                  <span className="text-xs text-gray-500">{record.species}</span>
                 </div>
                 <div className="text-xs text-gray-400">
                   {record.timestamp}
